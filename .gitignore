@@ -1,5 +1,44 @@
+# Logs
+*.log
+*.log.*
+logs/
+*.pid
+*.seed
+*.pid.lock
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python
 __pycache__/
 *.pyc
-.DS_Store
-node_modules/
-*.log
+*.pyo
+*.pyd
+.Python
+*.so
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+profile_default/
+
+# Build/dist
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Local data
+.env
+.env.local
