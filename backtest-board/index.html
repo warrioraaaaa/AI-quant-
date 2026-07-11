@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>新易盛(300502.SZ) 双均线策略回测看板</title>
+<title>双均线策略回测看板 | 多标的</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -27,6 +27,9 @@ body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#0f192
 .btn-run{width:100%;padding:10px;background:linear-gradient(135deg,#3498db,#2980b9);border:none;border-radius:4px;color:#fff;font-size:14px;cursor:pointer;transition:all .2s}
 .btn-run:hover{opacity:.9;transform:translateY(-1px)}
 .data-info{margin-top:25px;padding-top:15px;border-top:1px solid #2d3748;font-size:12px;color:#6b7280;line-height:1.8}
+.stock-picker{background:#162028;padding:8px 12px;border-radius:6px;border:1px solid #2d3748;display:flex;align-items:center}
+.stock-picker select{background:#1a2332;border:1px solid #2d3748;color:#fff;padding:6px 10px;border-radius:4px;font-size:13px;cursor:pointer;min-width:200px}
+.stock-picker select:focus{outline:none;border-color:#3498db}
 .main{flex:1;padding:20px;overflow-y:auto}
 .metrics-row{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:20px}
 .metric-card{background:#1a2332;border-radius:8px;padding:18px;border:1px solid #2d3748;position:relative;overflow:hidden}
@@ -63,16 +66,22 @@ body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#0f192
 </head>
 <body>
 <div class="header">
-  <div>
-    <h1>新易盛(300502.SZ) 双均线策略回测看板</h1>
-    <div class="stock-info">
-      <span>行业: <b style="color:#b0b8c4">通信设备-光模块</b></span>
-      <span>数据区间: <b style="color:#b0b8c4" id="date-range">—</b></span>
-      <span>交易日: <b style="color:#b0b8c4" id="trading-days">—</b></span>
+  <div style="display:flex;align-items:center;gap:20px">
+    <div>
+      <h1 id="title-text">双均线策略回测看板</h1>
+      <div class="stock-info">
+        <span>行业: <b style="color:#b0b8c4" id="stock-industry">—</b></span>
+        <span>数据区间: <b style="color:#b0b8c4" id="date-range">—</b></span>
+        <span>交易日: <b style="color:#b0b8c4" id="trading-days">—</b></span>
+      </div>
+    </div>
+    <div class="stock-picker">
+      <label style="font-size:12px;color:#8b95a5;margin-right:6px">切换标的:</label>
+      <select id="stock-select" onchange="switchStock()"></select>
     </div>
   </div>
   <div class="stock-info" style="text-align:right">
-    <div style="font-size:12px">近一年收盘价</div>
+    <div style="font-size:12px">区间收盘价</div>
     <div style="font-size:20px;font-weight:700" id="price-change">—</div>
   </div>
 </div>
@@ -195,33 +204,73 @@ const INIT_CAPITAL = 100000;
 const RF = 0.03;
 
 // ============ 数据加载 ============
+let CURRENT_TS = '300502.SZ';
+let CURRENT_STOCK = null;
+
 async function loadData() {
   const resp = await fetch('data.json');
   RAW = await resp.json();
-  const meta = RAW.meta;
-  document.getElementById('date-range').textContent = `${meta.date_range[0]} ~ ${meta.date_range[1]}`;
-  document.getElementById('trading-days').textContent = `${meta.trading_days} 天`;
-  const firstClose = RAW.ohlc.close[0];
-  const lastClose = RAW.ohlc.close[RAW.ohlc.close.length - 1];
-  const chg = ((lastClose / firstClose - 1) * 100).toFixed(2);
-  const el = document.getElementById('price-change');
-  el.textContent = `¥${firstClose.toFixed(2)} → ¥${lastClose.toFixed(2)} (${chg > 0 ? '+' : ''}${chg}%)`;
-  el.style.color = chg > 0 ? '#e74c3c' : '#27ae60';
+
+  // 填充股票下拉框
+  const sel = document.getElementById('stock-select');
+  sel.innerHTML = '';
+  RAW.meta.stocks.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s.ts_code;
+    opt.textContent = `${s.name} (${s.ts_code})`;
+    sel.appendChild(opt);
+  });
+  sel.value = CURRENT_TS;
 
   // 初始化图表
   charts.price = echarts.init(document.getElementById('chart-price'));
   charts.equity = echarts.init(document.getElementById('chart-equity'));
   charts.drawdown = echarts.init(document.getElementById('chart-drawdown'));
 
-  // 渲染对比表
-  renderComparison();
-
-  // 默认运行 6,28
-  runBacktest();
+  switchStock();
 
   window.addEventListener('resize', () => {
     Object.values(charts).forEach(c => c && c.resize());
   });
+}
+
+function switchStock() {
+  const sel = document.getElementById('stock-select');
+  CURRENT_TS = sel.value;
+  CURRENT_STOCK = RAW.stocks[CURRENT_TS];
+  if (!CURRENT_STOCK) return;
+
+  const meta = CURRENT_STOCK.meta;
+  document.getElementById('title-text').textContent = `${meta.name}(${meta.ts_code}) 双均线策略回测看板`;
+  document.getElementById('stock-industry').textContent = meta.industry || '—';
+  document.getElementById('date-range').textContent = `${meta.date_range[0]} ~ ${meta.date_range[1]}`;
+  document.getElementById('trading-days').textContent = `${meta.trading_days} 天`;
+
+  const closes = CURRENT_STOCK.ohlc.close;
+  const firstClose = closes[0];
+  const lastClose = closes[closes.length - 1];
+  const chg = ((lastClose / firstClose - 1) * 100).toFixed(2);
+  const el = document.getElementById('price-change');
+  el.textContent = `¥${firstClose.toFixed(2)} → ¥${lastClose.toFixed(2)} (${chg > 0 ? '+' : ''}${chg}%)`;
+  el.style.color = chg > 0 ? '#e74c3c' : '#27ae60';
+
+  // 用主参数（meta.primary_params）作为默认值
+  const p = meta.primary_params || { short: 5, long: 15 };
+  document.getElementById('short-ma').value = p.short;
+  document.getElementById('long-ma').value = p.long;
+
+  // 同步预设按钮高亮
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  const matchBtn = Array.from(document.querySelectorAll('.preset-btn')).find(b => {
+    const txt = b.textContent.replace(/\s/g, '');
+    const [s, l] = txt.split('/');
+    return parseInt(s) === p.short && parseInt(l) === p.long;
+  });
+  if (matchBtn) matchBtn.classList.add('active');
+
+  // 渲染对比表 + 默认回测
+  renderComparison();
+  runBacktest();
 }
 
 // ============ 回测引擎 (纯JS) ============
@@ -362,8 +411,8 @@ function runBacktest() {
   const longP = parseInt(document.getElementById('long-ma').value);
   if (shortP >= longP) { alert('短期均线必须小于长期均线'); return; }
 
-  const closes = RAW.ohlc.close;
-  const dates = RAW.ohlc.dates;
+  const closes = CURRENT_STOCK.ohlc.close;
+  const dates = CURRENT_STOCK.ohlc.dates;
   const result = runBacktestEngine(closes, dates, shortP, longP);
 
   // 更新指标卡
@@ -393,14 +442,14 @@ function runBacktest() {
 
 // ============ 股价+均线+信号图 ============
 function renderPriceChart(result, shortP, longP) {
-  const dates = RAW.ohlc.dates.map(fmtDate);
-  const closes = RAW.ohlc.close;
+  const dates = CURRENT_STOCK.ohlc.dates.map(fmtDate);
+  const closes = CURRENT_STOCK.ohlc.close;
 
   // 买卖标记点
   const buyPoints = [];
   const sellPoints = [];
   result.trades.forEach(t => {
-    const idx = RAW.ohlc.dates.indexOf(t.date);
+    const idx = CURRENT_STOCK.ohlc.dates.indexOf(t.date);
     if (idx >= 0) {
       if (t.action === 'buy') {
         buyPoints.push({ coord: [dates[idx], t.price], itemStyle: { color: '#e74c3c' } });
@@ -434,7 +483,7 @@ function renderPriceChart(result, shortP, longP) {
 
 // ============ 资金曲线图 ============
 function renderEquityChart(result) {
-  const dates = RAW.ohlc.dates.map(fmtDate);
+  const dates = CURRENT_STOCK.ohlc.dates.map(fmtDate);
   charts.equity.setOption({
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis', axisPointer: { type: 'cross' }, formatter: params => {
@@ -458,7 +507,7 @@ function renderEquityChart(result) {
 
 // ============ 回撤图 ============
 function renderDrawdownChart(result) {
-  const dates = RAW.ohlc.dates.map(fmtDate);
+  const dates = CURRENT_STOCK.ohlc.dates.map(fmtDate);
   charts.drawdown.setOption({
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis', formatter: params => `${params[0].axisValue}<br/>回撤: ${params[0].value.toFixed(2)}%` },
@@ -489,24 +538,35 @@ function renderTrades(trades) {
 // ============ 参数对比表 ============
 function renderComparison() {
   const tbody = document.getElementById('comparison-body');
-  const presets = RAW.presets;
-  const keys = Object.keys(presets);
-  // 找各列最优值
-  const bestReturn = Math.max(...keys.map(k => presets[k].strat_return));
-  const bestSharpe = Math.max(...keys.map(k => presets[k].sharpe));
-  const minDD = Math.max(...keys.map(k => presets[k].max_dd)); // 回撤越小绝对值越大
-  const bestWin = Math.max(...keys.map(k => presets[k].win_rate));
+  const presets = RAW.meta.presets;   // [{short,long,label}, ...]
+  const closes = CURRENT_STOCK.ohlc.close;
+  const dates  = CURRENT_STOCK.ohlc.dates;
 
-  tbody.innerHTML = keys.map(k => {
-    const p = presets[k];
+  // 对每个预设跑一遍回测引擎
+  const rows = presets.map(p => {
+    const r = runBacktestEngine(closes, dates, p.short, p.long);
+    return { ...p, ...r };
+  });
+
+  // 最优值
+  const bestReturn = Math.max(...rows.map(r => r.stratReturn));
+  const bestSharpe = Math.max(...rows.map(r => r.sharpe));
+  const minDD      = Math.max(...rows.map(r => r.maxDD));    // 负数，越接近 0 越好
+  const bestWin    = Math.max(...rows.map(r => r.winRate));
+
+  tbody.innerHTML = rows.map(r => {
+    const retCls = Math.abs(r.stratReturn - bestReturn) < 0.01 ? 'best' : '';
+    const shCls  = Math.abs(r.sharpe - bestSharpe) < 0.001 ? 'best' : '';
+    const ddCls  = Math.abs(r.maxDD - minDD) < 0.01 ? 'best' : '';
+    const winCls = Math.abs(r.winRate - bestWin) < 0.01 ? 'best' : '';
     return `<tr>
-      <td>MA(${k.split(',')[0]},${k.split(',')[1]})</td>
-      <td class="${p.strat_return === bestReturn ? 'best' : ''}">+${p.strat_return.toFixed(2)}%</td>
-      <td>+${p.ann_return.toFixed(2)}%</td>
-      <td class="${p.sharpe === bestSharpe ? 'best' : ''}">${p.sharpe.toFixed(3)}</td>
-      <td class="${p.max_dd === minDD ? 'best' : ''}">${p.max_dd.toFixed(2)}%</td>
-      <td class="${p.win_rate === bestWin ? 'best' : ''}">${p.win_rate.toFixed(1)}%</td>
-      <td>${p.trade_count}</td>
+      <td>MA(${r.short},${r.long})</td>
+      <td class="${retCls}">${r.stratReturn > 0 ? '+' : ''}${r.stratReturn.toFixed(2)}%</td>
+      <td>${r.annReturn > 0 ? '+' : ''}${r.annReturn.toFixed(2)}%</td>
+      <td class="${shCls}">${r.sharpe.toFixed(3)}</td>
+      <td class="${ddCls}">${r.maxDD.toFixed(2)}%</td>
+      <td class="${winCls}">${r.winRate.toFixed(1)}%</td>
+      <td>${r.tradeCount}</td>
     </tr>`;
   }).join('');
 }
